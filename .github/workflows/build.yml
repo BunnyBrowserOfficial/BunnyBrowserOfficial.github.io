@@ -46,10 +46,10 @@ jobs:
 
       - name: Build APK
         working-directory: android
-        run: gradle assembleRelease
+        run: gradle assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: bunny-browser-apk
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/debug/*.apk
