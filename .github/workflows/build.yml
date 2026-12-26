@@ -1,1 +1,22 @@
-name: Build Bunny Browser APK\non:\n  push:\n    branches: [ main ]\n  workflow_dispatch:\npermissions:\n  contents: read\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Set up JDK 17\n        uses: actions/setup-java@v4\n        with:\n          java-version: '17'\n          distribution: 'temurin'\n      - name: Set up Rust\n        uses: dtolnay/rust-toolchain@stable\n        with:\n          targets: aarch64-linux-android\n      - name: Cache Cargo\n        uses: actions/cache@v4\n        with:\n          path: |\n            ~/.cargo/registry\n            ~/.cargo/git\n            rust/target\n          key: cargo-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}\n      - name: Install cargo-ndk\n        run: cargo install --locked cargo-ndk\n      - name: Set up Android NDK\n        uses: nttld/setup-ndk@v1\n        id: setup-ndk\n        with:\n          ndk-version: r27d\n      - name: Build Rust core for Android\n        working-directory: rust\n        env:\n          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}\n        run: mkdir -p ../android/app/src/main/jniLibs/arm64-v8a && cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release\n      - name: Set up Gradle\n        uses: gradle/actions/setup-gradle@v4\n      - name: Build APK\n        working-directory: android\n        run: chmod +x ./gradlew && ./gradlew assembleDebug\n      - name: Upload APK artifact\n        uses: actions/upload-artifact@v4\n        with:\n          name: bunny-browser-apk\n          path: android/app/build/outputs/apk/debug/*.apk
+name: Build Bunny Browser
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Build Rust JNI
+        run: cargo build --release --manifest-path rust/Cargo.toml
+      - name: Assemble APK
+        run: ./gradlew assembleDebug
