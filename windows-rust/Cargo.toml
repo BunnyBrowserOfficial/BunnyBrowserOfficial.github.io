@@ -1,9 +1,1 @@
-[package]
-name = "bunny-browser"
-version = "0.1.0"
-edition = "2021"
-[dependencies]
-tao = "0.30"
-wry = "0.47"
-[build-dependencies]
-winresource = "0.1"
+[package] name = "bunny-browser" version = "0.1.0" edition = "2021" [dependencies] tao = "0.30" wry = "0.47" [build-dependencies] embed-resource = "2"
