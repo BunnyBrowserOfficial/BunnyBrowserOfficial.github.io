@@ -1,8 +1,5 @@
 name: Build Bunny Browser
-on:
-  push:
-    branches: [main]
-  workflow_dispatch: {}
+on: { push: { branches: [main] }, workflow_dispatch: {} }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,7 +7,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "17" }
-      - run: sudo apt-get update && sudo apt-get install -y gradle
-      - run: ls -la android && gradle -p android assembleDebug --stacktrace
+      - uses: gradle/actions/setup-gradle@v4
+      - run: gradle -p android assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with: { name: bunny-browser-apk, path: android/**/build/outputs/apk/debug/*.apk }
