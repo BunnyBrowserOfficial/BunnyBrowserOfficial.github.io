@@ -1,6 +1,7 @@
 package com.bunnybrowser.app
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -23,10 +24,12 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 private const val COLOR_BG = "#121212"
 private const val COLOR_SURFACE = "#1E1E1E"
@@ -72,12 +75,23 @@ object PinnedSites {
     }
 }
 
+class BunnyTab(val webView: WebView) {
+    var title: String = "New Tab"
+}
+
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
+    private val tabs = mutableListOf<BunnyTab>()
+    private var activeTabIndex = 0
+
     private lateinit var addressBar: EditText
     private lateinit var contentFrame: FrameLayout
     private lateinit var homeView: LinearLayout
+    private lateinit var tabStrip: LinearLayout
+    private lateinit var refreshLayout: SwipeRefreshLayout
+    private lateinit var findBar: LinearLayout
+    private lateinit var findField: EditText
+
     private var uploadCallback: ValueCallback<Array<Uri>>? = null
     private var incognitoMode = false
     private var desktopMode = false
@@ -98,10 +112,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(buildLayout())
+        createTab()
         showHome()
     }
 
     private fun prefs() = BunnyPrefs.get(this)
+    private fun activeTab(): BunnyTab = tabs[activeTabIndex]
+    private fun activeWebView(): WebView = activeTab().webView
 
     private fun dp(value: Int): Int {
         return TypedValue.applyDimension(
@@ -122,25 +139,96 @@ class MainActivity : AppCompatActivity() {
         root.setBackgroundColor(Color.parseColor(COLOR_BG))
 
         addressBar = buildAddressBar()
-        webView = buildWebView()
         homeView = buildHomeScreen()
+        tabStrip = buildTabStrip()
+        findBar = buildFindBar()
+
+        refreshLayout = SwipeRefreshLayout(this)
+        refreshLayout.setOnRefreshListener {
+            activeWebView().reload()
+            refreshLayout.isRefreshing = false
+        }
 
         contentFrame = FrameLayout(this)
-        contentFrame.addView(webView)
+        contentFrame.addView(refreshLayout)
         contentFrame.addView(homeView)
 
         val barWrap = LinearLayout(this)
-        barWrap.setPadding(dp(12), dp(12), dp(12), dp(8))
+        barWrap.orientation = LinearLayout.VERTICAL
+        barWrap.setPadding(dp(12), dp(8), dp(12), dp(4))
+        barWrap.addView(tabStrip)
         barWrap.addView(addressBar, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        ).apply { topMargin = dp(8) })
 
         root.addView(barWrap)
+        root.addView(findBar)
         root.addView(contentFrame, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         root.addView(buildBottomToolbar())
         return root
+    }
+
+    private fun buildTabStrip(): LinearLayout {
+        val scrollWrap = HorizontalScrollView(this)
+        val strip = LinearLayout(this)
+        strip.orientation = LinearLayout.HORIZONTAL
+        scrollWrap.addView(strip)
+        val outer = LinearLayout(this)
+        outer.addView(scrollWrap)
+        val newTabButton = styledButton("+")
+        newTabButton.setOnClickListener { createTab(); renderTabStrip() }
+        outer.addView(newTabButton)
+        return outer
+    }
+
+    private fun renderTabStrip() {
+        val scrollWrap = tabStrip.getChildAt(0) as HorizontalScrollView
+        val strip = scrollWrap.getChildAt(0) as LinearLayout
+        strip.removeAllViews()
+        for ((index, tab) in tabs.withIndex()) {
+            val chip = TextView(this)
+            chip.text = if (tab.title.length > 14) tab.title.take(14) + "…" else tab.title
+            chip.setTextColor(Color.parseColor(if (index == activeTabIndex) COLOR_ACCENT else COLOR_TEXT_MUTED))
+            chip.background = roundedDrawable(
+                if (index == activeTabIndex) COLOR_SURFACE_LIGHT else COLOR_BG, 14
+            )
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8))
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            params.marginEnd = dp(6)
+            chip.layoutParams = params
+            chip.setOnClickListener { switchToTab(index) }
+            chip.setOnLongClickListener { closeTab(index); true }
+            strip.addView(chip)
+        }
+    }
+
+    private fun createTab(): BunnyTab {
+        val webView = buildWebView()
+        val tab = BunnyTab(webView)
+        tabs.add(tab)
+        activeTabIndex = tabs.size - 1
+        refreshLayout.removeAllViews()
+        refreshLayout.addView(webView)
+        return tab
+    }
+
+    private fun switchToTab(index: Int) {
+        activeTabIndex = index
+        refreshLayout.removeAllViews()
+        refreshLayout.addView(activeTab().webView)
+        renderTabStrip()
+        showWeb()
+    }
+
+    private fun closeTab(index: Int) {
+        if (tabs.size <= 1) return
+        tabs.removeAt(index)
+        if (activeTabIndex >= tabs.size) activeTabIndex = tabs.size - 1
+        switchToTab(activeTabIndex)
     }
 
     private fun buildAddressBar(): EditText {
@@ -162,20 +250,57 @@ class MainActivity : AppCompatActivity() {
         return bar
     }
 
+    private fun buildFindBar(): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.visibility = View.GONE
+        row.setPadding(dp(12), dp(4), dp(12), dp(4))
+
+        findField = EditText(this)
+        findField.hint = "Find in page"
+        findField.setHintTextColor(Color.parseColor(COLOR_TEXT_MUTED))
+        findField.setTextColor(Color.parseColor(COLOR_TEXT))
+        findField.background = roundedDrawable(COLOR_SURFACE_LIGHT, 16)
+        findField.setPadding(dp(14), dp(8), dp(14), dp(8))
+        findField.isSingleLine = true
+        findField.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        findField.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                activeWebView().findAllAsync(findField.text.toString())
+            }
+            true
+        }
+        row.addView(findField, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val closeButton = styledButton("X")
+        closeButton.setOnClickListener {
+            activeWebView().clearMatches()
+            findBar.visibility = View.GONE
+        }
+        row.addView(closeButton)
+        return row
+    }
+
+    private fun toggleFindBar() {
+        findBar.visibility = if (findBar.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if (findBar.visibility == View.VISIBLE) findField.requestFocus()
+    }
+
     private fun buildWebView(): WebView {
         val view = WebView(this)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
+        view.settings.loadsImagesAutomatically = true
         view.settings.userAgentString = mobileUserAgent
-        view.webViewClient = buildClient()
-        view.webChromeClient = buildChromeClient()
+        view.webViewClient = buildClient(view)
+        view.webChromeClient = buildChromeClient(view)
         return view
     }
 
-    private fun buildChromeClient(): WebChromeClient {
+    private fun buildChromeClient(view: WebView): WebChromeClient {
         return object : WebChromeClient() {
             override fun onShowFileChooser(
-                view: WebView,
+                v: WebView,
                 callback: ValueCallback<Array<Uri>>,
                 params: FileChooserParams
             ): Boolean {
@@ -187,13 +312,26 @@ class MainActivity : AppCompatActivity() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.grant(request.resources)
             }
+
+            override fun onReceivedIcon(v: WebView, icon: Bitmap) {
+                tabFor(v)?.let { renderTabStrip() }
+            }
+
+            override fun onReceivedTitle(v: WebView, title: String) {
+                tabFor(v)?.title = title
+                renderTabStrip()
+            }
         }
     }
 
-    private fun buildClient(): WebViewClient {
+    private fun tabFor(view: WebView): BunnyTab? {
+        return tabs.find { it.webView == view }
+    }
+
+    private fun buildClient(view: WebView): WebViewClient {
         return object : WebViewClient() {
             override fun shouldInterceptRequest(
-                view: WebView,
+                v: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? {
                 val host = request.url.host ?: return null
@@ -202,10 +340,10 @@ class MainActivity : AppCompatActivity() {
                 return null
             }
 
-            override fun onPageFinished(view: WebView, url: String) {
-                addressBar.setText(url)
+            override fun onPageFinished(v: WebView, url: String) {
+                if (v == activeWebView()) addressBar.setText(url)
                 val script = ExtensionStore.combinedEnabledScript(this@MainActivity)
-                if (script.isNotBlank()) view.evaluateJavascript(script, null)
+                if (script.isNotBlank()) v.evaluateJavascript(script, null)
             }
         }
     }
@@ -343,18 +481,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHome() {
         homeView.visibility = View.VISIBLE
-        webView.visibility = View.GONE
+        refreshLayout.visibility = View.GONE
         addressBar.setText("")
     }
 
     private fun showWeb() {
         homeView.visibility = View.GONE
-        webView.visibility = View.VISIBLE
+        refreshLayout.visibility = View.VISIBLE
     }
 
     private fun openUrl(url: String) {
         showWeb()
-        webView.loadUrl(url)
+        activeWebView().loadUrl(url)
     }
 
     private fun navigateFromBar() {
@@ -371,9 +509,10 @@ class MainActivity : AppCompatActivity() {
         bar.setPadding(dp(8), dp(10), dp(8), dp(10))
 
         bar.addView(toolbarIcon("⌂") { showHome() })
-        bar.addView(toolbarIcon("←") { if (webView.canGoBack()) webView.goBack() })
-        bar.addView(toolbarIcon("→") { if (webView.canGoForward()) webView.goForward() })
-        bar.addView(toolbarIcon("⟳") { webView.reload() })
+        bar.addView(toolbarIcon("←") { if (activeWebView().canGoBack()) activeWebView().goBack() })
+        bar.addView(toolbarIcon("→") { if (activeWebView().canGoForward()) activeWebView().goForward() })
+        bar.addView(toolbarIcon("⟳") { activeWebView().reload() })
+        bar.addView(toolbarIcon("🔍") { toggleFindBar() })
         bar.addView(toolbarIcon("⋮") { showMenu(it) })
         return bar
     }
@@ -381,7 +520,7 @@ class MainActivity : AppCompatActivity() {
     private fun toolbarIcon(symbol: String, action: (View) -> Unit): TextView {
         val icon = TextView(this)
         icon.text = symbol
-        icon.textSize = 20f
+        icon.textSize = 18f
         icon.setTextColor(Color.parseColor(COLOR_ACCENT))
         icon.gravity = Gravity.CENTER
         val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -407,22 +546,4 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggleDesktopMode() {
-        desktopMode = !desktopMode
-        webView.settings.userAgentString = if (desktopMode) desktopUserAgent else mobileUserAgent
-        webView.settings.useWideViewPort = desktopMode
-        webView.settings.loadWithOverviewMode = desktopMode
-        webView.reload()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        webView.saveState(outState)
-        outState.putBoolean("showing_web", webView.visibility == View.VISIBLE)
-    }
-
-    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
-        super.onRestoreInstanceState(savedInstanceState)
-        webView.restoreState(savedInstanceState)
-        if (savedInstanceState.getBoolean("showing_web", false)) showWeb() else showHome()
-    }
-}
+        desktopMo
