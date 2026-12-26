@@ -12,20 +12,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Build APK
-        run: |
-          if [ -f ./gradlew ]; then
-            GRADLE_DIR="."
-          elif [ -f ./android/gradlew ]; then
-            GRADLE_DIR="./android"
-          else
-            ls -la
-            echo "gradlew not found; commit the Gradle wrapper or set working-directory."
-            exit 1
-          fi
-          chmod +x "$GRADLE_DIR/gradlew"
-          "$GRADLE_DIR/gradlew" -p "$GRADLE_DIR" assembleDebug
+      - uses: gradle/actions/setup-gradle@v4
+      - run: gradle -p android assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: bunny-browser-apk
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: android/**/build/outputs/apk/debug/*.apk
