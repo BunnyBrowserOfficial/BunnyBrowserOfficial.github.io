@@ -1,10 +1,1 @@
-package com.bunnybrowser.app
-
-object BunnyCore {
-    init {
-        System.loadLibrary("bunny_core")
-    }
-
-    external fun normalizeUrl(input: String): String
-    external fun isBlocked(host: String): Boolean
-}
+package com.bunnybrowser.app; object BunnyCore { val isLoaded: Boolean = runCatching { System.loadLibrary("bunny_core"); true }.getOrDefault(false); external fun normalizeUrl(input: String): String; external fun isBlocked(host: String): Boolean }
